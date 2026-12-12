@@ -14,7 +14,7 @@ export const projects: Project[] = [
     id: 'ragebaiter',
     title: 'RageBaiter',
     description:
-      'A Manifest V3 Chrome extension that scores tweets for political bias and logical fallacies using LLM-powered vectors. It nudges you out of echo chambers. Still in progress.',
+      'A Chrome extension that spots political bias and logical fallacies in tweets. When a post lines up with your beliefs, it asks a question that might change your mind.',
     technologies: ['React 19', 'Tailwind CSS', 'Chrome Extension MV3', 'Vite', 'LLMs'],
     images: ['/projects/ragebaiter.jpg'],
     demoLink: null,
@@ -45,7 +45,7 @@ export const projects: Project[] = [
     id: 'securewebsuite',
     title: 'Secure File Transfer Platform',
     description:
-      'A backend project with JWT-authenticated file management. It also has a custom UDP protocol that makes transfers reliable.',
+      'A file management API and a UDP transfer demo. The sender keeps a copy of each packet so it can recover when one goes missing.',
     technologies: ['Node.js', 'Express', 'JWT', 'UDP', 'Stop-and-Wait Protocol'],
     images: ['/projects/securewebsuite.jpg'],
     demoLink: null,

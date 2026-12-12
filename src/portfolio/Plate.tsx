@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 // All illustrations share a 600 by 340 drawing surface. Keep the point positions
 // deterministic so the small Work previews match their full-page counterparts.
@@ -85,17 +85,73 @@ function draw(canvas: HTMLCanvasElement, name: string) {
   }
 }
 
+// Deflect narrow slices of the cached point cloud around the pointer. The
+// original illustration stays intact for the route transition and for touch.
+function ripple(node: HTMLCanvasElement) {
+  if (!node.closest('a')) return;
+  const still = document.createElement('canvas');
+  let frame = 0, strength = 0, target = 0, x = 600, y = 340;
+  const ctx = node.getContext('2d')!;
+  ctx.resetTransform();
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  function paint() {
+    strength += (target - strength) * .14;
+    ctx.clearRect(0,0,node.width,node.height);
+    if (strength < .01 && !target) {
+      ctx.drawImage(still,0,0);
+      frame = 0;
+      return;
+    }
+    for (let row=0; row<node.height; row+=4) {
+      const distance = (row-y)/145;
+      const drift = strength * Math.exp(-distance*distance);
+      const shift = Math.sin(row*.13) * drift * 14;
+      const spread = drift * .16;
+      ctx.drawImage(still,0,row,node.width,4, shift-x*spread,row,node.width*(1+spread),4);
+    }
+    frame = Math.abs(strength-target) > .005 ? requestAnimationFrame(paint) : 0;
+  }
+  function move(e: PointerEvent) {
+    if (e.pointerType === 'touch' || matchMedia('(prefers-reduced-motion: reduce)').matches || node.closest('[data-paused=true]')) return;
+    if (still.width !== node.width) {
+      still.width = node.width;
+      still.height = node.height;
+      still.getContext('2d')!.drawImage(node,0,0);
+    }
+    const rect = node.getBoundingClientRect();
+    x = (e.clientX-rect.left)*node.width/rect.width;
+    y = (e.clientY-rect.top)*node.height/rect.height;
+    target = 1;
+    if (!frame) frame = requestAnimationFrame(paint);
+  }
+  function leave() {
+    target = 0;
+    if (strength && !frame) frame = requestAnimationFrame(paint);
+  }
+  node.addEventListener('pointermove',move);
+  node.addEventListener('pointerleave',leave);
+  return () => {
+    cancelAnimationFrame(frame);
+    node.removeEventListener('pointermove',move);
+    node.removeEventListener('pointerleave',leave);
+  };
+}
+
 export function Plate({name}: {name: string}) {
   const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = ref.current!;
+    if (node.closest('.detail')) { draw(node, name); return; }
+    let dispose: (() => void) | undefined;
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return;
       draw(node, name);
+      dispose = ripple(node);
       observer.disconnect();
     }, {rootMargin: '320px'});
     observer.observe(node);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); dispose?.(); };
   }, [name]);
-  return <div className="plate" aria-hidden="true"><canvas width="1200" height="680" ref={ref} /></div>;
+  return <div className="plate" style={{viewTransitionName:`art-${name}`}} aria-hidden="true"><canvas width="1200" height="680" ref={ref} /></div>;
 }
