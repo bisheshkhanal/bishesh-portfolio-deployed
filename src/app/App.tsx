@@ -1,100 +1,84 @@
-import { lazy, Suspense } from 'react';
-import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes } from 'react-router-dom';
-import DNAHelix from '../components/DNAHelix/DNAHelix';
-import { useIntroGate } from '../features/topology/useIntroGate';
-import { MainLayout } from '../layouts/MainLayout';
+import { useState, useLayoutEffect, useCallback, useRef } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, NavLink, Link, useLocation, useNavigationType } from 'react-router-dom';
+import { FiArrowUpRight, FiPause, FiPlay } from 'react-icons/fi';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
-import HomeRoute from '../routes/HomeRoute';
-import WorkRoute from '../routes/WorkRoute';
-import WritingRoute from '../routes/WritingRoute';
-import PostRoute from '../routes/PostRoute';
-import NotFoundRoute from '../routes/NotFoundRoute';
+import { socialLinks } from '../data/socialData';
+import { IntroStudy } from '../features/intro/IntroStudy';
+import { Rail } from '../portfolio/Rail';
+import { Home, Work, ProjectPage, Writing, Post, Missing, Contact } from '../portfolio/Pages';
+import '../portfolio/portfolio.css';
 
-const IntroOverlay = lazy(() =>
-  import('../features/topology/IntroOverlay').then((m) => ({ default: m.IntroOverlay })),
-);
+const resume = socialLinks.find(s => s.type === 'resume')!;
+const sessionKey = 'topology-intro-seen';
+const positions = new Map<string, number>();
+history.scrollRestoration = 'manual';
 
-interface ShellLink {
-  to?: string;
-  label: string;
-  end?: boolean;
-  onClick?: () => void;
-}
+function Site() {
+  const reduced = usePrefersReducedMotion();
+  const location = useLocation();
+  const action = useNavigationType();
+  const home = location.pathname === '/';
+  const [paused, setPaused] = useState(false);
+  const [intro, setIntro] = useState(() => home && !location.hash && !reduced && !sessionStorage.getItem(sessionKey));
+  const closeIntro = useCallback(() => {
+    sessionStorage.setItem(sessionKey, 'done');
+    setIntro(false);
+  }, []);
+  const trigger = useRef<HTMLButtonElement>(null);
 
-function ShellNavigation({ resetIntro }: { resetIntro: () => void }) {
-  const links: ReadonlyArray<ShellLink> = [
-    { to: '/', label: 'Home', end: true },
-    { to: '/work', label: 'Work' },
-    { label: 'Intro', onClick: resetIntro },
-  ];
+  useLayoutEffect(() => {
+    if (intro) {
+      document.body.style.overflow = 'hidden';
+      return () => { document.body.style.overflow = ''; trigger.current?.focus({preventScroll:true}); };
+    }
+  }, [intro]);
 
-  return (
-    <nav aria-label="Primary" className="flex flex-wrap items-center gap-3 text-sm uppercase tracking-[0.28em] text-white/45">
-      {links.map((link) => {
-        if (link.onClick) {
-          return (
-            <button
-              key={link.label}
-              type="button"
-              onClick={link.onClick}
-              className="rounded-full border px-4 py-2 transition-colors border-white/10 text-white/45 hover:border-white/20 hover:text-white/75"
-            >
-              {link.label}
-            </button>
-          );
-        }
+  useLayoutEffect(() => {
+    const title = document.querySelector('.portfolio main h1')?.textContent;
+    document.title = home ? 'Bishesh Khanal | Software & Agentic AI Engineer' : `${title} | Bishesh Khanal`;
+    const target = document.getElementById(location.hash.slice(1));
+    if (target) target.scrollIntoView({behavior: action === 'POP' || reduced ? 'instant' : 'smooth'});
+    else window.scrollTo({top: action === 'POP' ? positions.get(location.key) ?? 0 : 0, behavior: 'instant'});
+    return () => { positions.set(location.key, scrollY); };
+  }, [location, action, home, reduced]);
 
-        return (
-          <NavLink
-            key={link.to}
-            to={link.to!}
-            end={link.end}
-            className={({ isActive }) =>
-              [
-                'rounded-full border px-4 py-2 transition-colors',
-                isActive ? 'border-white/30 text-white' : 'border-white/10 text-white/45 hover:border-white/20 hover:text-white/75',
-              ].join(' ')
-            }
-          >
-            {link.label}
-          </NavLink>
-        );
-      })}
-    </nav>
-  );
-}
-
-function ShellLayout({ resetIntro }: { resetIntro: () => void }) {
-  return (
-    <MainLayout dnaSlot={<DNAHelix />} navSlot={<ShellNavigation resetIntro={resetIntro} />}>
-      <Outlet />
-    </MainLayout>
-  );
+  return <>
+    <div className="portfolio" inert={intro}>
+      <a className="skip-link" href="#content">Skip to content</a>
+      <header className="mast">
+        <Link to="/" className="brand" aria-label="Bishesh Khanal home">
+          <svg viewBox="0 0 53 32" fill="none" stroke="currentColor" strokeWidth="4" aria-hidden="true">
+            <path d="M3 3v26h10a6.5 6.5 0 0 0 0-13H3h9a6.5 6.5 0 0 0 0-13H3Z M30 1v30m18-29L30 18m6-5 13 17" />
+            <path d="M25 2v28" stroke="var(--cyan)" strokeWidth="1.5" />
+          </svg>
+        </Link>
+        <nav aria-label="Primary">
+          <NavLink to="/">Home</NavLink><NavLink to="/work">Work</NavLink><NavLink to="/writing">Writing</NavLink>
+          <button ref={trigger} onClick={() => setIntro(true)}><FiPlay aria-hidden="true" />Intro</button>
+        </nav>
+        <a className="resume" href={resume.url} target="_blank" rel="noreferrer">Resume <FiArrowUpRight /></a>
+      </header>
+      {home && <Rail reduced={reduced} paused={paused || intro} />}
+      <main id="content" key={location.pathname} className={home ? 'home' : 'inner'}>
+        <Routes>
+          <Route index element={<Home />} />
+          <Route path="work" element={<Work />} />
+          <Route path="work/:id" element={<ProjectPage />} />
+          <Route path="experiments" element={<Navigate to="/work" replace />} />
+          <Route path="writing" element={<Writing />} />
+          <Route path="writing/:slug" element={<Post />} />
+          <Route path="*" element={<Missing />} />
+        </Routes>
+        <Contact />
+      </main>
+      {home && !reduced && <button className="motion" onClick={() => setPaused(!paused)} aria-label={paused ? 'Play helix' : 'Pause helix'}>
+        {paused ? <FiPlay /> : <FiPause />}
+      </button>}
+    </div>
+    {intro && <IntroStudy onExit={closeIntro} />}
+  </>;
 }
 
 export default function App() {
-  const { shouldShowIntro, markIntroDone, resetIntro } = useIntroGate();
-  const prefersReducedMotion = usePrefersReducedMotion();
-
-  return (
-    <>
-      {shouldShowIntro && !prefersReducedMotion && (
-        <Suspense fallback={null}>
-          <IntroOverlay onExit={markIntroDone} />
-        </Suspense>
-      )}
-      <BrowserRouter>
-        <Routes>
-          <Route element={<ShellLayout resetIntro={resetIntro} />}>
-            <Route index element={<HomeRoute />} />
-            <Route path="work" element={<WorkRoute />} />
-            <Route path="experiments" element={<Navigate to="/work" replace />} />
-            <Route path="writing" element={<WritingRoute />} />
-            <Route path="writing/:slug" element={<PostRoute />} />
-            <Route path="*" element={<NotFoundRoute />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
-    </>
-  );
+  return <BrowserRouter><Site /></BrowserRouter>;
 }
