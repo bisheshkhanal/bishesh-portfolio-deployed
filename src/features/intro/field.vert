@@ -5,6 +5,7 @@ uniform vec3 size; // framebuffer width, height, pixel ratio
 uniform vec4 motion; // time, scroll position, pointer x, y
 uniform bool stacked;
 uniform float fold; // -1 for the intro, 0 to 1 for the home rail
+uniform vec4 landing; // handoff fraction, destination width and height in CSS px, mobile
 out vec3 light;
 
 const float TAU = 6.28318530718;
@@ -30,16 +31,17 @@ vec3 seed(uint i) {
 
 // Thirty sections. In each section, 18 threads run down each backbone.
 // The last twelve rows form a split bridge and a scattering of loose grains.
-Sample biology(float section, vec2 cell, vec3 rnd) {
-  float t = motion.x;
+Sample biology(float section, vec2 cell, vec3 rnd, bool entering) {
+  vec4 pose = entering ? vec4(0.) : motion;
+  float t = pose.x;
   float side = mod(cell.y, 2.) * 2. - 1.;
   bool bridge = cell.y >= 36.;
   float along = bridge ? .5 : (cell.x + .5) / 48.;
   float u = section + along - 15.;
   float compact = max(fold, 0.);
   // Positive Y rotation in the original sidebar subtracts phase in the XZ plane.
-  float phase = fold >= 0. ? -.15 * t - TAU * motion.y : .18 * t + 1.8 * motion.y;
-  float a = TAU * u / mix(10.5, 5.5, compact) + phase + .2 + motion.z * .38 * (1. - compact);
+  float phase = fold >= 0. ? -.15 * t - TAU * pose.y : .18 * t + 1.8 * pose.y;
+  float a = TAU * u / mix(10.5, 5.5, compact) + phase + .2 + pose.z * .38 * (1. - compact);
   float h = u * .143;
   float thread = floor(cell.y * .5) / 17.;
   float weave = thread * TAU + .84 * u + .4 * sin(u * .47 - t * .45);
@@ -71,8 +73,9 @@ Sample biology(float section, vec2 cell, vec3 rnd) {
     }
   }
   vec3 p = vec3(side * r * cos(a), y, side * r * sin(a));
-  p.yz = turn((.14 + .09 * motion.w) * (1. - compact)) * p.yz;
-  p.xy = turn((stacked ? -1.09 : -.32) * (1. - compact)) * p.xy;
+  p.yz = turn((.14 + .09 * pose.w) * (1. - compact)) * p.yz;
+  bool horizontal = entering ? landing.w > .5 : stacked;
+  p.xy = turn((horizontal ? -1.09 : -.32) * (1. - compact)) * p.xy;
   float focus = smoothstep(-.5, .36, p.z);
   float blur = (1. - focus) * 2.6;
   shine *= (.11 + .89 * focus) * diameter / (diameter + blur);
@@ -85,7 +88,7 @@ Sample biology(float section, vec2 cell, vec3 rnd) {
     blur = 0.;
     shine = (.05 + .25 * rnd.y) / diameter;
   }
-  if (fold >= 0.) {
+  if (fold >= 0. || entering) {
     p.x *= mix(1., .24, compact);
     p.z *= 1. - compact;
     shine *= 1. - .73 * compact;
@@ -164,7 +167,7 @@ void main() {
   float dnaScale = stacked ? min(.36 * size.x, .46 * size.y) : min(.36 * size.y, .494 * size.x);
 
   if (fold >= 0.) {
-    Sample dna = biology(section, cell, rnd);
+    Sample dna = biology(section, cell, rnd, false);
     vec2 projection = mix(vec2(dnaScale), vec2(265. * size.z, .238 * size.y), fold);
     vec2 clip = dna.pos.xy * 2. * projection / size.xy / (1. - .15 * dna.pos.z);
     gl_Position = vec4(clip, 0., 1.);
@@ -176,7 +179,7 @@ void main() {
 
   Sample from, dest;
   if (scene < .5) {
-    from = biology(section, cell, rnd);
+    from = biology(section, cell, rnd, false);
     from.pos.xy *= dnaScale / scale;
     dest = computation(block, cell, rnd);
   } else if (scene < 1.5) {
@@ -196,4 +199,24 @@ void main() {
   float density = clamp(scale / size.z / 285., .48, 1.5);
   gl_PointSize = max(1.3, mix(from.diameter, dest.diameter, k) * size.z * sqrt(density));
   light = mix(from.rgb, dest.rgb, k) * fade * density;
+
+  // Unwind the ring in filaments. Match the first frame of the home camera
+  // in clip space, even when the phone switches to a horizontal strand.
+  if (landing.x > 0.) {
+    Sample helix = biology(section, cell, rnd, true);
+    float radius = landing.w > .5 ? min(.36 * landing.y, .46 * landing.z)
+                                  : min(.36 * landing.z, .494 * landing.y);
+    vec2 end = helix.pos.xy * (2. * radius) / landing.yz / (1. - .15 * helix.pos.z);
+    float start = .18 * section / 30. + .1 * rnd.y;
+    float f = smoothstep(start, start + .71, landing.x);
+    float flight = 4. * f * (1. - f);
+    vec2 arc = turn(flight * (1.2 + p.z)) * mix(clip, end, f);
+    arc += flight * (.32 * (rnd.xy - .5) + .18 * vec2(sin(section), cos(section)));
+    gl_Position.xy = arc;
+    float d = clamp(radius / 255., .56, 1.6);
+    float targetSize = max(1.4, helix.diameter * size.z * sqrt(d));
+    gl_PointSize = mix(gl_PointSize, targetSize * size.y / (landing.z * size.z), f);
+    light = mix(light, helix.rgb * d * (1. - smoothstep(.78, 1., abs(end.y))), f);
+    light *= mix(vec3(1.), vec3(.38, .89, 1.2), flight);
+  }
 }

@@ -108,6 +108,15 @@
 }
 .study-next svg { color: var(--cyan); }
 .study button:hover { color: white; background-color: #222; }
+.beat-track { position: absolute; display: flex; right: var(--edge); top: var(--edge); }
+.study .beat-track button { padding: 0 4px; background: transparent; }
+.beat-track button::before { content: ''; width: 100%; height: 2px; background: #626971; }
+.beat-track button[aria-current]::before { background: var(--cyan); }
+.beat-track button:hover::before { background: white; }
+.study.departing { background: transparent; overflow: hidden; mix-blend-mode: lighten; }
+.study.departing canvas { mask-image: linear-gradient(to right,transparent,black 12%,black 90%,transparent); }
+.study.departing :is(.study-copy,footer,nav) { opacity: 0; transition: opacity .26s; }
+.study.departing .study-scroll { overflow: hidden; }
 .study :focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 .study-scroll:focus-visible { outline-offset: -2px; }
 @media (prefers-reduced-motion: no-preference) {

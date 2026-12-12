@@ -3,9 +3,11 @@ import { BrowserRouter, Routes, Route, Navigate, NavLink, Link, useLocation, use
 import { FiArrowUpRight, FiPause, FiPlay } from 'react-icons/fi';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { socialLinks } from '../data/socialData';
+import { posts } from '../data/postsData';
 import { IntroStudy } from '../features/intro/IntroStudy';
 import { Rail } from '../portfolio/Rail';
-import { Home, Work, ProjectPage, Writing, Post, Missing, Contact } from '../portfolio/Pages';
+import { Home, Work, ProjectPage, Writing, Post, Missing } from '../portfolio/Pages';
+import { Contact } from '../portfolio/Closing';
 import '../portfolio/portfolio.css';
 
 const resume = socialLinks.find(s => s.type === 'resume')!;
@@ -43,7 +45,7 @@ function Site() {
   }, [location, action, home, reduced]);
 
   return <>
-    <div className="portfolio" inert={intro}>
+    <div className="portfolio" inert={intro} data-paused={paused}>
       <a className="skip-link" href="#content">Skip to content</a>
       <header className="mast">
         <Link to="/" className="brand" aria-label="Bishesh Khanal home">
@@ -53,12 +55,13 @@ function Site() {
           </svg>
         </Link>
         <nav aria-label="Primary">
-          <NavLink to="/">Home</NavLink><NavLink to="/work">Work</NavLink><NavLink to="/writing">Writing</NavLink>
+          <NavLink to="/">Home</NavLink><NavLink to="/work">Work</NavLink>
+          <NavLink to="/writing" className={posts.length ? '' : 'unpublished'}>Writing</NavLink>
           <button ref={trigger} onClick={() => setIntro(true)}><FiPlay aria-hidden="true" />Intro</button>
         </nav>
         <a className="resume" href={resume.url} target="_blank" rel="noreferrer">Resume <FiArrowUpRight /></a>
       </header>
-      {home && <Rail reduced={reduced} paused={paused || intro} />}
+      {home && <Rail reduced={reduced} paused={paused || intro} intro={intro} />}
       <main id="content" key={location.pathname} className={home ? 'home' : 'inner'}>
         <Routes>
           <Route index element={<Home />} />
@@ -69,9 +72,9 @@ function Site() {
           <Route path="writing/:slug" element={<Post />} />
           <Route path="*" element={<Missing />} />
         </Routes>
-        <Contact />
+        <Contact paused={paused || intro} reduced={reduced} />
       </main>
-      {home && !reduced && <button className="motion" onClick={() => setPaused(!paused)} aria-label={paused ? 'Play helix' : 'Pause helix'}>
+      {!reduced && <button className="motion" onClick={() => setPaused(!paused)} aria-label={paused ? 'Play animation' : 'Pause animation'}>
         {paused ? <FiPlay /> : <FiPause />}
       </button>}
     </div>

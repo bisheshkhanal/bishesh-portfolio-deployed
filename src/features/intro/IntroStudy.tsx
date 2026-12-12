@@ -8,11 +8,13 @@ const last = beats.length - 1;
 
 export function IntroStudy({ onExit }: { onExit?: () => void } = {}) {
   const reduced = usePrefersReducedMotion();
+  const overlay = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(false);
   const [available, setAvailable] = useState(true);
+  const [departing, setDeparting] = useState(false);
   const field = useRef<ReturnType<typeof mountField>>(undefined);
 
   useEffect(() => {
@@ -23,34 +25,58 @@ export function IntroStudy({ onExit }: { onExit?: () => void } = {}) {
 
   useEffect(() => field.current?.pause(paused), [paused, reduced]);
 
+  useEffect(() => {
+    if (!departing || !onExit) return;
+    if (!available || reduced) { onExit(); return; }
+    const timeout = window.setTimeout(onExit, 1800);
+    window.addEventListener('resize', onExit);
+    return () => {
+      window.clearTimeout(timeout);
+      window.removeEventListener('resize', onExit);
+    };
+  }, [departing, available, reduced, onExit]);
+
   const go = useCallback((index: number, instant = false) => {
-    if (index > last && onExit) return onExit();
+    if (departing) { if (instant) onExit?.(); return; }
+    if (index > last && onExit) {
+      const target = document.querySelector('.helix canvas')?.getBoundingClientRect();
+      if (instant || reduced || paused || !available || !field.current || !canvas.current?.clientHeight ||
+          !target?.width || !target.height || window.scrollY > 1) return onExit();
+      setDeparting(true);
+      field.current.flyTo(target, onExit);
+      return;
+    }
     const el = scroller.current!;
     el.scrollTo({ top: index * el.clientHeight, behavior: reduced || instant ? 'instant' : 'smooth' });
-  }, [reduced, onExit]);
+  }, [reduced, onExit, departing, paused, available]);
 
-  // A single wheel detent can fall short of the browser's snap threshold.
-  // Group trackpad inertia into the same gesture so it advances one beat.
+  // Listen across the overlay so the footer buttons also accept wheel input.
   useEffect(() => {
+    const root = overlay.current!;
     const el = scroller.current!;
     let previous = -Infinity;
+    let lastStep = -Infinity;
+    let direction = 0;
     let travel = 0;
-    let advanced = false;
     function wheel(e: WheelEvent) {
-      if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      if (e.ctrlKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       e.preventDefault();
-      if (e.timeStamp - previous > 160 || travel * e.deltaY < 0) {
+      if (e.timeStamp - previous > 160 || direction !== Math.sign(e.deltaY)) {
+        direction = Math.sign(e.deltaY);
         travel = 0;
-        advanced = false;
+        lastStep = -Infinity;
       }
       previous = e.timeStamp;
-      travel += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1);
-      if (advanced || Math.abs(travel) < 32) return;
-      advanced = true;
-      go(Math.round(el.scrollTop / el.clientHeight) + Math.sign(travel));
+      // Let the snap settle, then require fresh travel to filter trackpad inertia.
+      if (e.timeStamp - lastStep < 650) return;
+      travel += Math.abs(e.deltaY) * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1);
+      if (travel < (lastStep === -Infinity ? 32 : 96)) return;
+      lastStep = e.timeStamp;
+      travel = 0;
+      go(Math.round(el.scrollTop / el.clientHeight) + direction);
     }
-    el.addEventListener('wheel', wheel, { passive: false });
-    return () => el.removeEventListener('wheel', wheel);
+    root.addEventListener('wheel', wheel, { passive: false });
+    return () => root.removeEventListener('wheel', wheel);
   }, [go]);
 
   useEffect(() => {
@@ -80,9 +106,9 @@ export function IntroStudy({ onExit }: { onExit?: () => void } = {}) {
   }
 
   return (
-    <main className="study" data-testid="intro-overlay" data-visual={available}>
+    <main ref={overlay} className={`study${departing ? ' departing' : ''}`} data-testid="intro-overlay" data-visual={available}>
       <canvas ref={canvas} aria-hidden="true" />
-      <div className="study-scroll" ref={scroller} tabIndex={0} role="region" aria-label="Intro chapters"
+      <div className="study-scroll" inert={departing} ref={scroller} tabIndex={0} role="region" aria-label="Intro chapters"
         onScroll={e => {
           const el = e.currentTarget;
           const index = Math.round(el.scrollTop / el.clientHeight);
@@ -96,7 +122,11 @@ export function IntroStudy({ onExit }: { onExit?: () => void } = {}) {
           <p>{beats[active].copy}</p>
         </article>
       </div>
-      <footer>
+      <nav className="beat-track" aria-label="Jump to chapter" inert={departing}>
+        {beats.map((beat, i) => <button key={beat.label} aria-label={`${i + 1} of ${beats.length}: ${beat.label}`}
+          aria-current={active === i ? 'step' : undefined} onClick={() => go(i, Math.abs(i-active) > 1)} />)}
+      </nav>
+      <footer inert={departing}>
         {available && !reduced && (
           <button className="study-pause" aria-label={paused ? 'Resume animation' : 'Pause animation'} onClick={() => setPaused(!paused)}>
             <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
@@ -110,7 +140,7 @@ export function IntroStudy({ onExit }: { onExit?: () => void } = {}) {
           </svg>
           {active === last ? 'Back' : active === 0 ? 'Scroll' : 'Next'}
         </button>
-        <button className="study-skip" data-testid="skip-intro" onClick={onExit ?? skipOrReplay}>
+        <button className="study-skip" data-testid="skip-intro" onClick={onExit ? () => go(last + 1, active !== last) : skipOrReplay}>
           {active === last ? (onExit ? 'Enter site' : 'Replay Intro') : 'Skip Intro'}
         </button>
       </footer>

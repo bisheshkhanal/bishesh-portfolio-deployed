@@ -11,6 +11,38 @@ test.describe('Topology Intro @desktop', () => {
     });
   });
 
+  test('continuous scrolling advances and reverses with the cursor parked over Scroll', async ({ page }) => {
+    await page.goto('/');
+    const intro = page.getByTestId('intro-overlay');
+    const heading = intro.getByRole('heading');
+    await expect(heading).toContainText(/biology/i);
+    await intro.getByRole('button', { name: 'Scroll' }).hover();
+
+    async function scrollToChapter(delta: number, chapter: RegExp) {
+      await expect.poll(async () => {
+        await page.mouse.wheel(0, delta);
+        return heading.textContent();
+      }, { intervals: [40] }).toMatch(chapter);
+    }
+
+    await scrollToChapter(100, /computation/i);
+    await scrollToChapter(100, /maya/i);
+    await scrollToChapter(100, /brahman/i);
+    await scrollToChapter(-100, /maya/i);
+    await scrollToChapter(-100, /computation/i);
+    await scrollToChapter(-100, /biology/i);
+  });
+
+  test('the last chapter hands off to the home page and releases scrolling', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /4 of 4: Brahman/i }).click();
+    await page.getByRole('button', { name: 'Enter site' }).click();
+    await expect(page.getByTestId('intro-overlay')).toHaveCount(0);
+    await expect(page.getByTestId('dna-rail')).toBeVisible();
+    await page.mouse.wheel(0, 450);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  });
+
   // 2. Skip button exits intro
   test('skip button exits intro', async ({ page }) => {
     await page.goto('/');

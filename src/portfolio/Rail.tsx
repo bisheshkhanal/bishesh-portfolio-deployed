@@ -14,10 +14,11 @@ function StaticStrands() {
   </svg>;
 }
 
-export function Rail({ paused, reduced }: { paused: boolean; reduced: boolean }) {
+export function Rail({ paused, reduced, intro }: { paused: boolean; reduced: boolean; intro: boolean }) {
   const rail = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const stopped = useRef(paused);
+  const renderer = useRef<ReturnType<typeof mountField>>(undefined);
   const updateMotion = useRef<() => void>(() => {});
   const [fallback, setFallback] = useState(false);
   const [current, setCurrent] = useState(0);
@@ -25,8 +26,9 @@ export function Rail({ paused, reduced }: { paused: boolean; reduced: boolean })
   useLayoutEffect(() => {
     const container = rail.current!;
     const anchors = sections.map(s => document.getElementById(s.id)!);
-    const field = fallback ? undefined : mountField(canvas.current!, document.body, reduced, () => setFallback(true), true);
+    const field = fallback ? undefined : mountField(canvas.current!, document.body, reduced, () => setFallback(true), 'rail');
     const strands = container.querySelector('svg g');
+    renderer.current = field;
     let frame = 0;
     function measure() {
       frame = 0;
@@ -36,6 +38,7 @@ export function Rail({ paused, reduced }: { paused: boolean; reduced: boolean })
       const range = Math.max(1, document.documentElement.scrollHeight - innerHeight);
       const progress = reduced ? 0 : Math.min(1, Math.max(0, scrollY / range));
       container.style.setProperty('--fold', String(fold));
+      container.style.setProperty('--progress', String(progress));
       field?.setRail(mobile ? 0 : fold, progress);
       strands?.setAttribute('transform', `translate(0 ${-progress * 2 * Math.PI * 5 / .12})`);
       field?.pause(stopped.current || (mobile && fraction === 1));
@@ -61,9 +64,10 @@ export function Rail({ paused, reduced }: { paused: boolean; reduced: boolean })
   }, [fallback, reduced]);
 
   useLayoutEffect(() => {
+    if (intro) renderer.current?.restart();
     stopped.current = paused;
     updateMotion.current();
-  }, [paused]);
+  }, [paused, intro]);
 
   return <nav ref={rail} className="strand" data-testid="dna-rail" aria-label="Home sections">
     <div className="helix">{fallback ? <StaticStrands /> : <canvas ref={canvas} aria-hidden="true" />}</div>

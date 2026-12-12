@@ -22,7 +22,9 @@ function link(gl: WebGL2RenderingContext) {
   return program;
 }
 
-export function mountField(canvas: HTMLCanvasElement, scroll: HTMLElement, reduced: boolean, fallback: () => void, rail = false) {
+export function mountField(canvas: HTMLCanvasElement, scroll: HTMLElement, reduced: boolean, fallback: () => void, scene: 'intro' | 'rail' | 'closing' = 'intro') {
+  const rail = scene === 'rail';
+  const closing = scene === 'closing';
   const gl = canvas.getContext('webgl2', { alpha: false, depth: false, antialias: false });
   const program = gl && link(gl);
   if (!gl || !program) {
@@ -38,6 +40,8 @@ export function mountField(canvas: HTMLCanvasElement, scroll: HTMLElement, reduc
   const motion = gl.getUniformLocation(program, 'motion');
   const stacked = gl.getUniformLocation(program, 'stacked');
   const fold = gl.getUniformLocation(program, 'fold');
+  const landing = gl.getUniformLocation(program, 'landing');
+  let flight: ((now: number) => void) | undefined;
   let collapse = 0;
   let pageProgress = 0;
   let frame = 0;
@@ -45,7 +49,7 @@ export function mountField(canvas: HTMLCanvasElement, scroll: HTMLElement, reduc
   let elapsed = 0;
   let paused = false;
   let x = 0, y = 0, targetX = 0, targetY = 0;
-  let progress = rail ? 0 : scroll.scrollTop / scroll.clientHeight;
+  let progress = closing ? 3 : rail ? 0 : scroll.scrollTop / scroll.clientHeight;
 
   function request() {
     if (!frame && canvas.width && canvas.height && !document.hidden) frame = requestAnimationFrame(draw);
@@ -55,7 +59,7 @@ export function mountField(canvas: HTMLCanvasElement, scroll: HTMLElement, reduc
     frame = 0;
     const dt = last ? Math.min((now - last) / 1000, .075) : 0;
     last = now;
-    const target = rail ? 0 : Math.min(3, Math.max(0, scroll.scrollTop / scroll.clientHeight));
+    const target = closing ? 3 : rail ? 0 : Math.min(3, Math.max(0, scroll.scrollTop / scroll.clientHeight));
     const still = paused || reduced;
     if (still || Math.abs(target - progress) > 1.1) progress = Math.round(target);
     else {
@@ -68,12 +72,13 @@ export function mountField(canvas: HTMLCanvasElement, scroll: HTMLElement, reduc
     gl!.clear(gl!.COLOR_BUFFER_BIT);
     gl!.uniform4f(motion, elapsed, rail ? pageProgress : progress, x, y);
     gl!.uniform1f(fold, rail ? collapse : -1);
+    flight?.(now);
     gl!.drawArrays(gl!.POINTS, 0, count);
     if (!still) request();
   }
 
   const resize = new ResizeObserver(() => {
-    const ratio = Math.min(2, window.devicePixelRatio);
+    const ratio = Math.min(innerWidth <= 760 ? 1.5 : 2, window.devicePixelRatio);
     canvas.width = Math.round(canvas.clientWidth * ratio);
     canvas.height = Math.round(canvas.clientHeight * ratio);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -96,6 +101,22 @@ export function mountField(canvas: HTMLCanvasElement, scroll: HTMLElement, reduc
   canvas.addEventListener('webglcontextlost', fallback);
 
   return {
+    flyTo(target: DOMRect, done: () => void) {
+      const start = performance.now();
+      const rect = canvas.getBoundingClientRect();
+      const dx = target.left - rect.left, dy = target.top - rect.top;
+      canvas.style.transformOrigin = '0 0';
+      flight = now => {
+        const t = Math.max(0, Math.min(1, (now - start) / 1280));
+        const f = t * t * (3 - 2 * t);
+        const sx = 1 + (target.width / rect.width - 1) * f;
+        const sy = 1 + (target.height / rect.height - 1) * f;
+        canvas.style.transform = `translate(${dx*f}px,${dy*f}px) scale(${sx},${sy})`;
+        gl.uniform4f(landing, t, target.width, target.height, Number(innerWidth <= 760));
+        if (t === 1) { flight = undefined; done(); }
+      };
+      request();
+    },
     setRail(value: number, fraction: number) {
       collapse = value;
       pageProgress = fraction;
@@ -107,7 +128,7 @@ export function mountField(canvas: HTMLCanvasElement, scroll: HTMLElement, reduc
       last = 0;
       request();
     },
-    restart() { elapsed = progress = x = y = 0; request(); },
+    restart() { elapsed = progress = x = y = targetX = targetY = 0; request(); },
     dispose() {
       cancelAnimationFrame(frame);
       resize.disconnect();
